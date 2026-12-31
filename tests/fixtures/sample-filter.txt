@@ -1,0 +1,21 @@
+! Sample fixture for contents-blocker
+[Adblock Plus 2.0]
+||ads.example.org^$third-party
+##.sponsor-box
+example.jp###ad-top
+example.jp,~shop.example.jp##.promo
+shop.example.jp#@#.sponsor-box
+example.jp#@##ad-top
+! comment
+example.com##div[data-label="a#b,c"]
+~blocked.example##.global-minus
+||example.com##.bad-domain-syntax
+example.*##.wildcard
+example.org/path##.path-rule
+example.com#?#div:contains(Ad)
+example.com#$#.banner { display: none; }
+example.com#%#//scriptlet('abort-on-property-read', 'alert')
+example.com##^script:has-text(ads)
+[$domain=example.com]##.modifier
+@@||example.com^$elemhide
+broken.example##[unterminated

@@ -1,0 +1,26 @@
+{
+  "source": "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_7_Japanese/filter.txt",
+  "fetchedAt": "2026-12-31T04:07:51.911Z",
+  "sha256": "6319f8b31d32a24bf8c87768854e3cd52aefd0600034066191c4c41255a0ba94",
+  "adopted": 8558,
+  "adoptedCosmetic": 8414,
+  "adoptedException": 144,
+  "excluded": {
+    "network": 2460,
+    "comment": 798,
+    "empty": 8,
+    "header": 0,
+    "scriptlet": 250,
+    "css-injection": 386,
+    "extended-css": 858,
+    "html-filter": 0,
+    "unsupported-domain": 19,
+    "invalid-selector": 0,
+    "preprocessor": 290,
+    "modifier": 41,
+    "other": 7
+  },
+  "totalLines": 13675,
+  "mode": "network",
+  "contentType": "text/plain; charset=utf-8"
+}

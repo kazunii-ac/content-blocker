@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <title>幾何と追従</title>
+    <link rel="stylesheet" href="demo.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <p><a href="index.html">デモ一覧</a></p>
+      <h1>入れ子、重複、移動、大型広告</h1>
+
+      <div id="div-gpt-ad-outer" class="ad" style="height: 140px; margin: 16px 0;">
+        外側の枠
+        <ins class="adsbygoogle ad" id="nested-inner" style="width: 120px; height: 60px;">内側</ins>
+      </div>
+
+      <div style="position: relative; height: 100px; margin: 16px 0;">
+        <ins class="adsbygoogle ad" id="overlap-a" style="position:absolute; left:0; top:0; width:180px; height:90px;">重複A</ins>
+        <div id="div-gpt-ad-overlap-b" class="ad" style="position:absolute; left:0; top:0; width:180px; height:90px;">重複B</div>
+      </div>
+
+      <div class="slide-track">
+        <ins class="adsbygoogle ad slide-ad" id="slide-ad">移動する広告</ins>
+      </div>
+
+      <div style="height: 180px; overflow: auto; border: 1px solid #ccc; margin: 16px 0;" id="inner-scroll">
+        <div style="height: 80px;">内部スクロールの上余白</div>
+        <ins class="adsbygoogle ad ad-inline" id="inner-ad">内部スクロール広告</ins>
+        <div style="height: 240px;">内部スクロールの下余白</div>
+      </div>
+
+      <div id="div-gpt-ad-large" class="ad large-ad" style="width:100vw;height:90vh;margin-left:calc(50% - 50vw);">大型広告</div>
+      <ins class="adsbygoogle ad ad-inline" id="normal-with-large">通常枠</ins>
+    </main>
+    <div class="ad ad-fixed" id="div-gpt-ad-geo-fixed">固定広告</div>
+    <script src="demo.js"></script>
+  </body>
+</html>

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <title>スクロール挙動</title>
+    <link rel="stylesheet" href="demo.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <p><a href="index.html">デモ一覧</a></p>
+      <h1>スクロール時の広告の動き</h1>
+      <p>OFF と ON で同じ位置までスクロールし、広告の動きが同じか比較します。</p>
+      <ins class="adsbygoogle ad ad-inline" id="normal-ad">通常枠</ins>
+      <div class="ad ad-sticky" data-sticky-ad id="div-gpt-ad-sticky">途中から追従する枠</div>
+      <div class="ad ad-hide-scroll" data-hide-on-down id="div-gpt-ad-hide">下スクロールで消える枠</div>
+      <div class="spacer"></div>
+      <p id="scroll-middle">中間地点</p>
+      <div class="spacer"></div>
+      <p id="scroll-end">末尾</p>
+    </main>
+    <div class="ad ad-fixed" id="div-gpt-ad-fixed">固定枠</div>
+    <script src="demo.js"></script>
+  </body>
+</html>

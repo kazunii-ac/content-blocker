@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>コンテンツブロッカー</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="panel">
+      <h1>コンテンツブロッカー</h1>
+      <p class="lead">広告を快適にご覧いただくため、本文を薄くしました。</p>
+
+      <div class="toggle-row">
+        <label class="toggle" for="enabled">
+          <input id="enabled" type="checkbox" />
+          <span class="toggle-ui" aria-hidden="true"></span>
+          <span class="toggle-label">本文をブロック</span>
+        </label>
+      </div>
+
+      <div class="density-row">
+        <label for="density">本文の濃さ <span id="density-value">10%</span></label>
+        <input
+          id="density"
+          type="range"
+          min="0"
+          max="50"
+          step="5"
+          value="10"
+        />
+      </div>
+
+      <p id="status" class="status" role="status">状態を確認しています</p>
+      <p class="note">薄い部分もクリックできます。操作時は OFF にしてください</p>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

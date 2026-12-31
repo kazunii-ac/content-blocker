@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <title>広告の操作</title>
+    <link rel="stylesheet" href="demo.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <p><a href="index.html">デモ一覧</a></p>
+      <h1>閉じる操作</h1>
+      <p>拡張は閉じる機能を追加しません。サイト側のボタンだけが広告を閉じます。</p>
+
+      <div class="ad-wrap" id="closable-wrap" style="margin: 32px 0;">
+        <ins class="adsbygoogle ad ad-inline" id="closable-ad" style="width: 320px;">閉じられる広告</ins>
+        <button type="button" class="close-out" data-close-ad="#closable-wrap" aria-label="閉じる" id="close-outside">×</button>
+      </div>
+
+      <div class="ad-wrap" id="delayed-close-wrap" style="margin: 32px 0;">
+        <div id="div-gpt-ad-delayed-close" class="ad ad-inline" style="width: 320px;">遅れて閉じる広告</div>
+        <button type="button" class="close-out" data-close-ad="#delayed-close-wrap" data-delayed-close aria-label="閉じる" id="close-delayed">×</button>
+      </div>
+
+      <div class="ad-wrap" style="margin: 32px 0;">
+        <iframe class="ad-frame ad ad-inline" id="google_ads_iframe_locked" title="閉じられない広告" style="width: 320px; height: 90px; border: 0;" srcdoc="<body style='margin:0;background:#1f4e79;color:#fff;display:flex;align-items:center;justify-content:center;font:700 16px sans-serif;height:100%'>閉じられない広告</body>"></iframe>
+      </div>
+    </main>
+    <script src="demo.js"></script>
+  </body>
+</html>

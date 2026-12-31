@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Yahoo風広告</title>
+    <link rel="stylesheet" href="demo.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <p><a href="index.html">デモ一覧</a></p>
+      <h1>Yahoo 風の計測リンク広告</h1>
+      <p id="yahoo-body">本文は薄くなり、下の広告枠だけが鮮明に残る想定です。実在の広告配信先には接続しません。</p>
+      <div id="yahoo-feed-ad" style="width: 428px; height: 105px; margin: 16px 0;">
+        <a
+          class="ad"
+          href="https://apm.yahoo.co.jp/rd?ep=local-demo"
+          style="display: flex; width: 428px; height: 105px; align-items: center; justify-content: center;"
+          onclick="return false;"
+        >Yahoo風フィード広告</a>
+      </div>
+      <iframe
+        id="yads_local_ad_frame"
+        class="ad"
+        title="Yahoo風iframe広告"
+        style="width: 300px; height: 250px; border: 0;"
+        srcdoc="<body style='margin:0;background:#1f4e79;color:#fff;display:flex;align-items:center;justify-content:center;font:700 16px sans-serif;height:100%'><a href='https://apm.yahoo.co.jp/rd?ep=local-frame' style='color:#fff' onclick='return false'>iframe広告</a></body>"
+      ></iframe>
+    </main>
+    <script src="demo.js"></script>
+  </body>
+</html>

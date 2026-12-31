@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <title>遅延広告</title>
+    <link rel="stylesheet" href="demo.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <p><a href="index.html">デモ一覧</a></p>
+      <h1>遅延表示と削除</h1>
+      <p>読み込みから 2 秒後に広告が追加されます。最後の広告を削除すると元の表示に戻ります。</p>
+      <div data-delayed-ad-host></div>
+      <button type="button" data-remove-last-ad id="remove-last">最後の広告を削除</button>
+    </main>
+    <script src="demo.js"></script>
+  </body>
+</html>

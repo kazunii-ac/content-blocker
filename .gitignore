@@ -1,0 +1,4 @@
+node_modules/
+data/filter_7_Japanese.txt
+*.tmp
+.DS_Store

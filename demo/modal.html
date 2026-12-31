@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <title>モーダルと全画面</title>
+    <link rel="stylesheet" href="demo.css" />
+  </head>
+  <body>
+    <main class="wrap" data-fs-target>
+      <p><a href="index.html">デモ一覧</a></p>
+      <h1>モーダルと全画面</h1>
+      <ins class="adsbygoogle ad ad-inline" id="modal-ad">広告</ins>
+      <p><button type="button" data-open-modal id="open-modal">モーダルを開く</button></p>
+      <p><button type="button" data-fullscreen id="fs-btn">全画面切替</button></p>
+      <p>ダイアログや全画面のあいだは幕を外し、終了後に再計算します。</p>
+    </main>
+    <div class="dialog-backdrop" data-modal>
+      <div class="dialog" role="dialog">
+        <p>確認ダイアログ</p>
+        <button type="button" data-close-modal id="close-modal">閉じる</button>
+      </div>
+    </div>
+    <script src="demo.js"></script>
+  </body>
+</html>

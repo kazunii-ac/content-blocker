@@ -1,0 +1,18 @@
+コンテンツブロッカー
+Copyright (C) 2026
+
+この配布物には、AdGuard Japanese filter から変換した要素候補データが含まれます。
+
+出典:
+  AdGuard Japanese filter
+  https://github.com/AdguardTeam/AdguardFilters
+  https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_7_Japanese/filter.txt
+  License: GNU General Public License v3.0
+  https://github.com/AdguardTeam/AdguardFilters/blob/master/LICENSE
+
+変換内容:
+  通常の要素非表示ルールと例外ルールだけを取り出し、広告候補セレクタとして再構成しています。
+  通信ルール、スクリプトレット、CSS 注入、拡張 CSS、HTML フィルタは含めていません。
+  変換後データは GPL-3.0 の条件に従います。変換スクリプトと拡張のソースは本リポジトリに含まれます。
+
+この拡張は広告を遮断しません。フィルタは「鮮明に残す候補」の手がかりとしてだけ使います。

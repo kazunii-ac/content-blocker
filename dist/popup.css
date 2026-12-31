@@ -1,0 +1,136 @@
+:root {
+  color-scheme: light;
+  --bg: #f6f3ee;
+  --ink: #1d1a16;
+  --muted: #5c564e;
+  --line: #d9d1c5;
+  --accent: #b45309;
+  --accent-ink: #fffaf3;
+  --card: #fffdf9;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 320px;
+  background: var(--bg);
+  color: var(--ink);
+  font: 13px/1.5 "Hiragino Sans", "Noto Sans JP", sans-serif;
+}
+
+.panel {
+  padding: 16px;
+}
+
+h1 {
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+
+.lead,
+.note,
+.status {
+  margin: 0;
+}
+
+.lead {
+  color: var(--muted);
+  margin-bottom: 14px;
+}
+
+.toggle-row {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.toggle input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.toggle-ui {
+  width: 46px;
+  height: 26px;
+  border-radius: 999px;
+  background: #c4bbb0;
+  position: relative;
+  flex: 0 0 auto;
+  pointer-events: none;
+}
+
+.toggle-ui::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: white;
+}
+
+.toggle input:checked + .toggle-ui {
+  background: var(--accent);
+}
+
+.toggle input:checked + .toggle-ui::after {
+  left: 23px;
+}
+
+.toggle input:focus-visible + .toggle-ui {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+.density-row {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.density-row label {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-weight: 700;
+}
+
+.density-row input[type="range"] {
+  width: 100%;
+}
+
+.density-row input[type="range"]:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+.status {
+  min-height: 2.8em;
+  margin-bottom: 10px;
+}
+
+.note {
+  color: var(--muted);
+  font-size: 12px;
+}

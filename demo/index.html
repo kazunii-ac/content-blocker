@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>コンテンツブロッカー デモ</title>
+    <link rel="stylesheet" href="demo.css" />
+  </head>
+  <body>
+    <header class="site">
+      <div class="wrap">
+        <strong>コンテンツブロッカー デモ</strong>
+        <nav>
+          <a href="article.html">記事と広告</a>
+          <a href="empty.html">広告なし</a>
+          <a href="scroll.html">スクロール挙動</a>
+          <a href="controls.html">広告の操作</a>
+          <a href="geometry.html">幾何と追従</a>
+          <a href="density.html">濃さ</a>
+          <a href="dark.html">暗色</a>
+          <a href="delayed.html">遅延広告</a>
+          <a href="spa.html">SPA</a>
+          <a href="modal.html">モーダル</a>
+          <a href="about-ads.html">広告についての記事</a>
+          <a href="form.html">入力とリンク</a>
+          <a href="yahoo.html">Yahoo風広告</a>
+        </nav>
+      </div>
+    </header>
+    <main class="wrap">
+      <h1>ローカルデモ</h1>
+      <p>実在の広告配信先には接続しません。拡張を OFF にした状態と ON にした状態で、同じ操作を比較してください。</p>
+      <ol>
+        <li>chrome://extensions で dist を読み込む</li>
+        <li>初期状態が OFF であることを確認する</li>
+        <li>「本文をブロック」を ON にする</li>
+        <li>各ページで広告の位置と動きが OFF 時と同じか確認する</li>
+      </ol>
+    </main>
+    <script src="demo.js"></script>
+  </body>
+</html>

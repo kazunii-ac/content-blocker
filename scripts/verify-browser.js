@@ -1,0 +1,415 @@
+#!/usr/bin/env node
+'use strict';
+
+const fs = require('fs');
+const http = require('http');
+const os = require('os');
+const path = require('path');
+const zlib = require('zlib');
+const { spawn } = require('child_process');
+const { chromium } = require('playwright');
+
+const ROOT = path.resolve(__dirname, '..');
+const DIST = path.join(ROOT, 'dist');
+const DEMO_PORT = Number(process.env.PORT || 41731);
+const BASE = 'http://127.0.0.1:' + DEMO_PORT;
+
+function decodePng(buf) {
+  if (buf[0] !== 137) throw new Error('not png');
+  let offset = 8;
+  let width = 0;
+  let height = 0;
+  let colorType = 6;
+  const idat = [];
+  while (offset < buf.length) {
+    const len = buf.readUInt32BE(offset);
+    const type = buf.slice(offset + 4, offset + 8).toString('ascii');
+    const data = buf.slice(offset + 8, offset + 8 + len);
+    if (type === 'IHDR') {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      colorType = data[9];
+    } else if (type === 'IDAT') idat.push(data);
+    else if (type === 'IEND') break;
+    offset += 12 + len;
+  }
+  const inflated = zlib.inflateSync(Buffer.concat(idat));
+  const bpp = colorType === 2 ? 3 : 4;
+  const stride = width * bpp;
+  const rgba = Buffer.alloc(width * height * 4);
+  let src = 0;
+  let prev = Buffer.alloc(stride);
+  for (let y = 0; y < height; y += 1) {
+    const filter = inflated[src];
+    src += 1;
+    const row = inflated.slice(src, src + stride);
+    src += stride;
+    const out = Buffer.alloc(stride);
+    for (let i = 0; i < stride; i += 1) {
+      const left = i >= bpp ? out[i - bpp] : 0;
+      const up = prev[i];
+      const upLeft = i >= bpp ? prev[i - bpp] : 0;
+      let val = row[i];
+      if (filter === 1) val = (val + left) & 255;
+      else if (filter === 2) val = (val + up) & 255;
+      else if (filter === 3) val = (val + Math.floor((left + up) / 2)) & 255;
+      else if (filter === 4) {
+        const p = left + up - upLeft;
+        const pa = Math.abs(p - left);
+        const pb = Math.abs(p - up);
+        const pc = Math.abs(p - upLeft);
+        const pr = pa <= pb && pa <= pc ? left : pb <= pc ? up : upLeft;
+        val = (val + pr) & 255;
+      }
+      out[i] = val;
+    }
+    out.copy(rgba, y * stride);
+    prev = out;
+  }
+  return { width, height, rgba, bpp };
+}
+
+function pixel(png, x, y) {
+  const bpp = png.bpp || 4;
+  const i = (Math.max(0, Math.min(png.height - 1, y)) * png.width + Math.max(0, Math.min(png.width - 1, x))) * bpp;
+  return [png.rgba[i], png.rgba[i + 1], png.rgba[i + 2]];
+}
+
+async function sample(page, selector) {
+  const box = await page.locator(selector).boundingBox();
+  if (!box) throw new Error('missing box ' + selector);
+  const buf = await page.screenshot({ type: 'png' });
+  const png = decodePng(buf);
+  const x = Math.round(box.x + Math.min(24, box.width / 4));
+  const y = Math.round(box.y + Math.min(24, box.height / 4));
+  return { rgb: pixel(png, x, y), box };
+}
+
+function waitForServer(url, timeoutMs) {
+  const start = Date.now();
+  return new Promise((resolve, reject) => {
+    const tick = () => {
+      http
+        .get(url, (res) => {
+          res.resume();
+          resolve();
+        })
+        .on('error', () => {
+          if (Date.now() - start > timeoutMs) reject(new Error('demo server timeout'));
+          else setTimeout(tick, 100);
+        });
+    };
+    tick();
+  });
+}
+
+async function getExtensionId(context) {
+  let sw = context.serviceWorkers()[0];
+  if (!sw) {
+    const warmup = context.pages()[0] || (await context.newPage());
+    await warmup.goto('about:blank');
+    sw = context.serviceWorkers()[0];
+  }
+  if (!sw) sw = await context.waitForEvent('serviceworker', { timeout: 20000 });
+  return new URL(sw.url()).host;
+}
+
+async function setEnabled(context, extensionId, enabled, density) {
+  const popup = await context.newPage();
+  await popup.goto('chrome-extension://' + extensionId + '/popup.html', { waitUntil: 'load' });
+  await popup.waitForFunction(() => Boolean(globalThis.chrome && chrome.storage && chrome.storage.local));
+  let stored = null;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    await popup.evaluate(
+      ({ nextEnabled, nextDensity }) =>
+        new Promise((resolve) => {
+          const payload = { enabled: nextEnabled };
+          if (nextDensity != null) payload.density = nextDensity;
+          chrome.storage.local.set(payload, resolve);
+        }),
+      { nextEnabled: enabled, nextDensity: density }
+    );
+    stored = await popup.evaluate(() => new Promise((resolve) => chrome.storage.local.get(null, resolve)));
+    if (Boolean(stored.enabled) === Boolean(enabled) && (density == null || Number(stored.density) === Number(density))) {
+      break;
+    }
+    await popup.waitForTimeout(150);
+  }
+  if (!stored || Boolean(stored.enabled) !== Boolean(enabled)) {
+    throw new Error('設定の保存に失敗しました: ' + JSON.stringify(stored));
+  }
+  await popup.waitForTimeout(250);
+  await popup.close();
+}
+
+function assert(cond, message) {
+  if (!cond) throw new Error(message);
+}
+
+async function main() {
+  if (!fs.existsSync(path.join(DIST, 'manifest.json'))) {
+    throw new Error('dist/manifest.json がありません。先に npm run build を実行してください。');
+  }
+
+  const server = spawn(process.execPath, [path.join(ROOT, 'scripts', 'demo-server.js')], {
+    cwd: ROOT,
+    stdio: 'ignore',
+    env: Object.assign({}, process.env, { PORT: String(DEMO_PORT) }),
+  });
+  const results = [];
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-chrome-'));
+
+  try {
+    await waitForServer(BASE + '/', 5000);
+    const chromePath = [
+      process.env.CHROME_PATH,
+      '/home/dev/.cache/ms-playwright/chromium-1260/chrome-linux64/chrome',
+    ].find((candidate) => candidate && fs.existsSync(candidate));
+    const context = await chromium.launchPersistentContext(userData, {
+      headless: true,
+      executablePath: chromePath,
+      ignoreDefaultArgs: ['--disable-extensions'],
+      args: [
+        '--disable-extensions-except=' + DIST,
+        '--load-extension=' + DIST,
+        '--no-sandbox',
+        '--headless=new',
+      ],
+      viewport: { width: 1280, height: 800 },
+    });
+    const extensionId = await getExtensionId(context);
+    const page = await context.newPage();
+    const step = () => {};
+
+    step('article-off');
+    await page.goto(BASE + '/article.html');
+    await page.waitForTimeout(300);
+    const hostOff = await page.locator('[data-contents-blocker-host]').count();
+    assert(hostOff === 0, '初期状態で幕が出ています');
+    results.push('初期状態 OFF');
+
+    const beforeAd = await page.locator('#article-ad').boundingBox();
+    const beforeSide = await page.locator('#div-gpt-ad-sidebar').boundingBox();
+    await page.evaluate(() => {
+      window.scrollTo(0, 40);
+      document.getElementById('body-text').dataset.keep = '1';
+    });
+    const scrollBefore = await page.evaluate(() => window.scrollY);
+
+    step('article-on');
+    await setEnabled(context, extensionId, true, 10);
+    await page.bringToFront();
+    await page.waitForSelector('[data-contents-blocker-host]', { timeout: 5000, state: 'attached' });
+    const hostOn = await page.locator('[data-contents-blocker-host]').count();
+    assert(hostOn === 1, 'ON 後に幕がありません');
+    const afterAd = await page.locator('#article-ad').boundingBox();
+    const afterSide = await page.locator('#div-gpt-ad-sidebar').boundingBox();
+    assert(Math.abs(afterAd.x - beforeAd.x) <= 1 && Math.abs(afterAd.y - beforeAd.y) <= 1, '記事内広告の位置が変わりました');
+    assert(Math.abs(afterAd.width - beforeAd.width) <= 1 && Math.abs(afterAd.height - beforeAd.height) <= 1, '記事内広告のサイズが変わりました');
+    assert(Math.abs(afterSide.width - beforeSide.width) <= 1, '右側広告のサイズが変わりました');
+    const scrollAfter = await page.evaluate(() => window.scrollY);
+    assert(scrollAfter === scrollBefore, 'スクロール位置が変わりました');
+    results.push('記事内広告と右側広告');
+
+    step('toggle-10');
+    for (let i = 0; i < 10; i += 1) {
+      await setEnabled(context, extensionId, false, 10);
+      await setEnabled(context, extensionId, true, 10);
+    }
+    await setEnabled(context, extensionId, false, 10);
+    await page.bringToFront();
+    await page.waitForFunction(() => !document.querySelector('[data-contents-blocker-host]'), null, { timeout: 5000 });
+    assert((await page.locator('[data-contents-blocker-host]').count()) === 0, 'OFF 後に幕が残っています');
+    const order = await page.evaluate(() => Array.from(document.body.children).map((n) => n.tagName + (n.id || '')).join(','));
+    assert(!order.includes('data-contents-blocker'), 'DOM に拡張ノードが残っています');
+    results.push('ON/OFF 10回と復元');
+
+    step('density');
+    await page.goto(BASE + '/density.html');
+    await setEnabled(context, extensionId, true, 10);
+    await page.bringToFront();
+    await page.waitForSelector('[data-contents-blocker-host]', { timeout: 5000, state: 'attached' });
+    const content10 = await sample(page, '#content-black');
+    const ad10 = await sample(page, '#ad-black');
+    assert(content10.rgb[0] > 210 && content10.rgb[0] < 245, '10% の本文黒が想定外: ' + content10.rgb.join(','));
+    assert(ad10.rgb[0] < 20 && ad10.rgb[1] < 20 && ad10.rgb[2] < 20, '広告内の黒が薄くなっています: ' + ad10.rgb.join(','));
+    await setEnabled(context, extensionId, true, 0);
+    await page.bringToFront();
+    await page.waitForTimeout(400);
+    const content0 = await sample(page, '#content-black');
+    const ad0 = await sample(page, '#ad-black');
+    assert(content0.rgb[0] > 245, '0% で本文が塗りつぶされていません: ' + content0.rgb.join(','));
+    assert(ad0.rgb[0] < 20, '0% でも広告の黒が残っていません');
+    results.push('濃さ 10% と 0%');
+
+    step('dark');
+    await page.goto(BASE + '/dark.html');
+    await setEnabled(context, extensionId, true, 10);
+    await page.bringToFront();
+    await page.waitForTimeout(400);
+    const darkContent = await sample(page, '#content-white');
+    const darkAd = await sample(page, '#dark-ad');
+    assert(darkContent.rgb[0] < 50, '暗色ページの本文が黒幕になっていません: ' + darkContent.rgb.join(','));
+    assert(darkAd.rgb[0] > 240, '暗色ページの広告が変化しています: ' + darkAd.rgb.join(','));
+    results.push('暗色ページ');
+
+    step('empty');
+    await page.goto(BASE + '/empty.html');
+    await setEnabled(context, extensionId, true, 10);
+    await page.bringToFront();
+    await page.waitForTimeout(300);
+    assert((await page.locator('[data-contents-blocker-host]').count()) === 0, '広告なしページで幕が残っています');
+    results.push('空ページ');
+
+    step('delayed');
+    await page.goto(BASE + '/delayed.html');
+    await page.waitForTimeout(300);
+    assert((await page.locator('[data-contents-blocker-host]').count()) === 0, '遅延前に幕があります');
+    await page.waitForTimeout(2200);
+    assert((await page.locator('[data-contents-blocker-host]').count()) === 1, '遅延広告の後に幕がありません');
+    await page.click('#remove-last');
+    await page.waitForTimeout(400);
+    assert((await page.locator('[data-contents-blocker-host]').count()) === 0, '広告削除後に幕が残っています');
+    results.push('遅延広告と削除');
+
+    step('about-ads');
+    await page.goto(BASE + '/about-ads.html');
+    await page.waitForTimeout(300);
+    assert((await page.locator('[data-contents-blocker-host]').count()) === 0, '広告についての記事を誤検出しています');
+    results.push('誤検出回避');
+
+    step('scroll');
+    await page.goto(BASE + '/scroll.html');
+    await setEnabled(context, extensionId, true, 10);
+    await page.bringToFront();
+    await page.waitForSelector('[data-contents-blocker-host]', { timeout: 5000, state: 'attached' });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(200);
+    const fixedBefore = await page.locator('#div-gpt-ad-fixed').boundingBox();
+    await page.evaluate(() => window.scrollTo(0, 900));
+    await page.waitForTimeout(400);
+    const holes = await page.evaluate(() => {
+      const host = document.querySelector('[data-contents-blocker-host]');
+      if (!host) return [];
+      return Array.from(host.shadowRoot.querySelectorAll('[data-cb-hole]')).map((n) => ({
+        x: Number(n.getAttribute('x')),
+        y: Number(n.getAttribute('y')),
+        w: Number(n.getAttribute('width')),
+        h: Number(n.getAttribute('height')),
+      }));
+    });
+    const fixedAfter = await page.locator('#div-gpt-ad-fixed').boundingBox();
+    assert(Math.abs(fixedAfter.y - fixedBefore.y) <= 1, '固定広告が動きました');
+    const coversFixed = holes.some((h) => Math.abs(h.y - fixedAfter.y) < 3 && Math.abs(h.x - fixedAfter.x) < 3);
+    assert(coversFixed, '固定広告の穴が追従していません');
+    const normalBox = await page.locator('#normal-ad').boundingBox();
+    if (normalBox && (normalBox.y + normalBox.height < 0 || normalBox.y > 800)) {
+      const leftover = holes.some((h) => Math.abs(h.y - normalBox.y) < 2 && Math.abs(h.x - normalBox.x) < 2);
+      assert(!leftover, '画面外の通常枠の穴が残っています');
+    }
+    results.push('スクロールと固定枠');
+
+    step('controls');
+    await page.goto(BASE + '/controls.html');
+    await setEnabled(context, extensionId, true, 0);
+    await page.bringToFront();
+    await page.waitForSelector('[data-contents-blocker-host]', { timeout: 5000, state: 'attached' });
+    const closeBox = await page.locator('#close-outside').boundingBox();
+    const closeSample = await sample(page, '#close-outside');
+    assert(closeSample.rgb[0] < 40, '枠外の閉じるボタンが幕で覆われています: ' + closeSample.rgb.join(','));
+    await page.click('#close-outside');
+    await page.waitForTimeout(300);
+    assert((await page.locator('#closable-ad').count()) === 0, '閉じる操作が効いていません');
+    results.push('閉じるボタン');
+
+    step('geometry');
+    await page.goto(BASE + '/geometry.html');
+    await setEnabled(context, extensionId, true, 10);
+    await page.bringToFront();
+    await page.waitForTimeout(500);
+    const slide1 = await page.locator('#slide-ad').boundingBox();
+    await page.waitForTimeout(500);
+    const slide2 = await page.locator('#slide-ad').boundingBox();
+    assert(Math.abs(slide2.x - slide1.x) > 5, '移動広告が動いていません');
+    await page.locator('#div-gpt-ad-large').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    const largeSample = await sample(page, '#div-gpt-ad-large');
+    assert(largeSample.rgb[2] > 80, '大型広告が薄くなっています: ' + largeSample.rgb.join(','));
+    results.push('移動する広告と大型広告');
+
+    step('form');
+    await page.goto(BASE + '/form.html');
+    await setEnabled(context, extensionId, true, 10);
+    await page.bringToFront();
+    await page.fill('#name', '佐藤');
+    await page.keyboard.press('Tab');
+    const active = await page.evaluate(() => document.activeElement && document.activeElement.id);
+    assert(active === 'note', 'Tab 操作が維持されていません: ' + active);
+    results.push('入力と Tab');
+
+    step('modal');
+    await page.goto(BASE + '/modal.html');
+    await setEnabled(context, extensionId, true, 10);
+    await page.bringToFront();
+    await page.waitForTimeout(300);
+    await page.click('#open-modal');
+    await page.waitForTimeout(300);
+    assert((await page.locator('[data-contents-blocker-host]').count()) === 0, 'モーダル中に幕が残っています');
+    await page.click('#close-modal');
+    await page.waitForTimeout(400);
+    assert((await page.locator('[data-contents-blocker-host]').count()) === 1, 'モーダル終了後に幕が戻りません');
+    results.push('モーダル');
+
+    step('spa');
+    await page.goto(BASE + '/spa.html');
+    await setEnabled(context, extensionId, true, 10);
+    await page.bringToFront();
+    await page.waitForSelector('[data-contents-blocker-host]', { timeout: 5000, state: 'attached' });
+    assert((await page.locator('[data-contents-blocker-host]').count()) === 1, 'SPA ページ A で幕がありません');
+    await page.click('[data-spa-link="b"]');
+    await page.waitForTimeout(500);
+    assert((await page.locator('[data-contents-blocker-host]').count()) === 0, 'SPA ページ B で幕が残っています');
+    results.push('SPA');
+
+    step('yahoo-demo');
+    await page.goto(BASE + '/yahoo.html');
+    await setEnabled(context, extensionId, true, 10);
+    await page.bringToFront();
+    await page.waitForSelector('[data-contents-blocker-host]', { timeout: 5000, state: 'attached' });
+    const yahooHoleCount = await page.evaluate(() => {
+      const host = document.querySelector('[data-contents-blocker-host]');
+      return host ? host.shadowRoot.querySelectorAll('[data-cb-hole]').length : 0;
+    });
+    assert(yahooHoleCount >= 2, 'Yahoo風広告の穴が足りません: ' + yahooHoleCount);
+    results.push('Yahoo風広告');
+
+    step('other-tab');
+    const other = await context.newPage();
+    await other.goto(BASE + '/article.html');
+    await other.waitForSelector('[data-contents-blocker-host]', { timeout: 5000, state: 'attached' });
+    assert((await other.locator('[data-contents-blocker-host]').count()) === 1, '別タブに設定が反映されていません');
+    results.push('別タブ反映');
+
+    const popup = await context.newPage();
+    await popup.goto('chrome-extension://' + extensionId + '/popup.html');
+    await popup.waitForTimeout(300);
+    const note = await popup.locator('.note').textContent();
+    assert(note.includes('薄い部分もクリックできます'), '注意書きがありません');
+    await popup.locator('label.toggle').click();
+    await popup.waitForTimeout(300);
+    assert((await popup.locator('#enabled').isChecked()) === false, 'ポップアップの切替が効いていません');
+    await popup.close();
+    results.push('ポップアップ操作');
+
+    await context.close();
+    console.log('ブラウザ確認に成功しました');
+    results.forEach((item) => console.log(' -', item));
+  } finally {
+    server.kill('SIGTERM');
+  }
+}
+
+main().catch((err) => {
+  console.error('ブラウザ確認に失敗しました:', err.message);
+  process.exit(1);
+});

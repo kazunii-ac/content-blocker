@@ -540,7 +540,7 @@ async function main() {
     assert(note.includes('薄い部分もクリックできます'), '注意書きがありません');
     assert(note.includes('広告の通信は遮断しません'), '非遮断の説明がありません');
     const toggleLabel = await popup.locator('.toggle-label').textContent();
-    assert(toggleLabel.includes('広告確認用表示'), '切替ラベルが想定外です');
+    assert(toggleLabel.includes('コンテンツをブロック'), '切替ラベルが想定外です');
     await popup.close();
     results.push('ポップアップ表示');
 

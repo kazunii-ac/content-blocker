@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "コンテンツブロッカー",
   "version": "1.0.0",
-  "description": "広告を快適にご覧いただくため、本文を薄くしました。",
+  "description": "Webページ上の広告表示の確認・調査を支援する表示補助ツールです。",
   "permissions": ["storage"],
   "background": {
     "service_worker": "background.js"

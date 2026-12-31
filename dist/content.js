@@ -168,13 +168,14 @@
     runtime.lastCount = 0;
   }
 
-  function collectHoles(list) {
-    const holes = [];
+  function collectProtected(list) {
+    const protectedElements = [];
     for (let i = 0; i < list.length; i += 1) {
-      const itemHoles = list[i].holes || [];
-      for (let j = 0; j < itemHoles.length; j += 1) holes.push(itemHoles[j]);
+      protectedElements.push(list[i].element);
+      const controls = list[i].controls || [];
+      for (let c = 0; c < controls.length; c += 1) protectedElements.push(controls[c]);
     }
-    return holes;
+    return protectedElements;
   }
 
   function observeAdSizes(list) {
@@ -214,7 +215,7 @@
       return;
     }
     const theme = CB.theme.readPageTheme(document, window);
-    overlay.render(collectHoles(records), {
+    overlay.render(collectProtected(records), {
       color: theme.veilColor,
       opacity: CB.state.veilOpacity(settings.density),
     });
@@ -237,58 +238,21 @@
       runtime.overlayMounted = false;
       return;
     }
-    const geometry = CB.geometry;
-    const next = [];
     for (let i = 0; i < records.length; i += 1) {
-      const el = records[i].element;
-      if (!el || !el.isConnected) {
+      if (!records[i].element || !records[i].element.isConnected) {
         pending.full = true;
         scheduleFrame();
         return;
       }
-      const visible = CB.detect.clipRectToVisible(el, window, geometry);
-      const holes = [];
-      if (visible) holes.push(visible);
-      const controls = records[i].controls || [];
-      const liveControls = [];
-      for (let c = 0; c < controls.length; c += 1) {
-        const control = controls[c];
-        if (!control || !control.isConnected) continue;
-        liveControls.push(control);
-        const controlVisible = CB.detect.clipRectToVisible(control, window, geometry);
-        if (controlVisible) holes.push(controlVisible);
-      }
-      next.push({
-        element: el,
-        raw: geometry.normalizeRect(el.getBoundingClientRect()),
-        visible: visible,
-        holes: holes,
-        controls: liveControls,
-      });
     }
-    records = next;
     runtime.lastCount = records.filter(function (item) {
-      return Boolean(item.visible);
+      return Boolean(CB.detect.clipRectToVisible(item.element, window, CB.geometry));
     }).length;
-
-    const viewportArea = Math.max(1, window.innerWidth * window.innerHeight);
-    let coversTooMuch = false;
-    for (let i = 0; i < records.length; i += 1) {
-      if (records[i].visible && geometry.rectArea(records[i].visible) / viewportArea > 0.8) {
-        coversTooMuch = true;
-        break;
-      }
-    }
-    if (coversTooMuch || runtime.lastCount === 0) {
+    if (runtime.lastCount === 0) {
       overlay.unmount();
       runtime.overlayMounted = false;
       return;
     }
-    const theme = CB.theme.readPageTheme(document, window);
-    overlay.render(collectHoles(records), {
-      color: theme.veilColor,
-      opacity: CB.state.veilOpacity(settings.density),
-    });
     runtime.overlayMounted = overlay.isMounted();
     lastSnapshot = CB.detect.snapshotRects(records);
     maybeTrackAnimation();
@@ -383,13 +347,16 @@
   function isOwnMutation(mutation) {
     const target = mutation.target;
     if (target && target.nodeType === 1 && CB.detect.isExtensionNode(target)) return true;
-    if (overlay.host && (target === overlay.host || (overlay.host.contains && overlay.host.contains(target)))) {
-      return true;
-    }
+    if (target && target.nodeType === 1 && target.hasAttribute && target.hasAttribute('data-cb-pos')) return true;
     const added = mutation.addedNodes || [];
     for (let i = 0; i < added.length; i += 1) {
       const node = added[i];
-      if (node.nodeType === 1 && node.hasAttribute && node.hasAttribute(HOST_ATTR)) return true;
+      if (node.nodeType === 1 && CB.detect.isExtensionNode(node)) return true;
+    }
+    const removed = mutation.removedNodes || [];
+    for (let i = 0; i < removed.length; i += 1) {
+      const node = removed[i];
+      if (node.nodeType === 1 && CB.detect.isExtensionNode(node)) return true;
     }
     return false;
   }

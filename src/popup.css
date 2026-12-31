@@ -1,12 +1,10 @@
 :root {
   color-scheme: light;
-  --bg: #f6f3ee;
-  --ink: #1d1a16;
-  --muted: #5c564e;
-  --line: #d9d1c5;
-  --accent: #b45309;
-  --accent-ink: #fffaf3;
-  --card: #fffdf9;
+  --bg: #ffffff;
+  --ink: #333333;
+  --muted: #666666;
+  --line: #cccccc;
+  --accent: #2f6fad;
 }
 
 * {
@@ -20,44 +18,36 @@ body {
   width: 320px;
   background: var(--bg);
   color: var(--ink);
-  font: 13px/1.5 "Hiragino Sans", "Noto Sans JP", sans-serif;
+  font-family: Meiryo, "MS PGothic", "ＭＳ Ｐゴシック", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.6;
 }
 
 .panel {
-  padding: 16px;
+  padding: 10px 12px 12px;
+}
+
+.head {
+  padding: 0 0 6px;
+  border-bottom: 1px solid #999999;
 }
 
 h1 {
-  margin: 0 0 6px;
-  font-size: 16px;
-}
-
-.lead,
-.note,
-.status {
   margin: 0;
+  font-size: 16px;
+  font-weight: normal;
 }
 
-.lead {
-  color: var(--muted);
-  margin-bottom: 14px;
-}
-
-.toggle-row {
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 12px;
-  margin-bottom: 12px;
+.block {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
 }
 
 .toggle {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   cursor: pointer;
-  font-size: 15px;
-  font-weight: 700;
 }
 
 .toggle input {
@@ -89,7 +79,7 @@ h1 {
 }
 
 .toggle input:checked + .toggle-ui {
-  background: var(--accent);
+  background: #b45309;
 }
 
 .toggle input:checked + .toggle-ui::after {
@@ -101,36 +91,61 @@ h1 {
   outline-offset: 2px;
 }
 
-.density-row {
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 12px;
-  margin-bottom: 12px;
+.toggle-label {
+  font-size: 14px;
+  font-weight: normal;
 }
 
-.density-row label {
+.density-head {
   display: flex;
   justify-content: space-between;
-  margin-bottom: 8px;
-  font-weight: 700;
+  align-items: baseline;
+  margin-bottom: 4px;
 }
 
-.density-row input[type="range"] {
+.density-head label,
+#density-value {
+  font-weight: normal;
+}
+
+#density {
+  display: block;
   width: 100%;
+  margin: 0;
 }
 
-.density-row input[type="range"]:focus-visible {
-  outline: 2px solid #1d4ed8;
-  outline-offset: 2px;
+#density:focus-visible {
+  outline: 1px solid #2f6fad;
+  outline-offset: 1px;
+}
+
+.density-scale {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.status-block {
+  padding-bottom: 8px;
+}
+
+.status-label {
+  margin: 0 0 2px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .status {
-  min-height: 2.8em;
-  margin-bottom: 10px;
+  margin: 0;
+  min-height: 1.6em;
+  font-weight: normal;
 }
 
 .note {
+  margin: 8px 0 0;
   color: var(--muted);
   font-size: 12px;
+  line-height: 1.5;
 }

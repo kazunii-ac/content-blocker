@@ -50,7 +50,7 @@
       case 'paused':
         return '全画面またはダイアログ表示中のため、一時停止しています';
       case 'active':
-        return '広告らしきものを ' + String(count) + ' 件、保護しました';
+        return 'コンテンツをブロックしました';
       default:
         return '状態を確認できません';
     }

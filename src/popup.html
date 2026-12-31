@@ -8,19 +8,23 @@
   </head>
   <body>
     <main class="panel">
-      <h1>コンテンツブロッカー</h1>
-      <p class="lead">広告を快適にご覧いただくため、本文を薄くしました。</p>
+      <header class="head">
+        <h1>コンテンツブロッカー</h1>
+      </header>
 
-      <div class="toggle-row">
+      <section class="block">
         <label class="toggle" for="enabled">
           <input id="enabled" type="checkbox" />
           <span class="toggle-ui" aria-hidden="true"></span>
-          <span class="toggle-label">本文をブロック</span>
+          <span class="toggle-label">コンテンツをブロック</span>
         </label>
-      </div>
+      </section>
 
-      <div class="density-row">
-        <label for="density">本文の濃さ <span id="density-value">10%</span></label>
+      <section class="block">
+        <div class="density-head">
+          <label for="density">コンテンツの濃さ</label>
+          <span id="density-value">10%</span>
+        </div>
         <input
           id="density"
           type="range"
@@ -29,10 +33,18 @@
           step="5"
           value="10"
         />
-      </div>
+        <div class="density-scale" aria-hidden="true">
+          <span>0%</span>
+          <span>50%</span>
+        </div>
+      </section>
 
-      <p id="status" class="status" role="status">状態を確認しています</p>
-      <p class="note">薄い部分もクリックできます。操作時は OFF にしてください</p>
+      <section class="block status-block">
+        <p class="status-label">状態</p>
+        <p id="status" class="status" role="status">状態を確認しています</p>
+      </section>
+
+      <p class="note">薄い部分もクリックできます。<br />操作時は OFF にしてください</p>
     </main>
     <script src="popup.js"></script>
   </body>

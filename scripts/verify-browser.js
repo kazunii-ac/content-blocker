@@ -146,6 +146,51 @@ function assert(cond, message) {
   if (!cond) throw new Error(message);
 }
 
+// 新しい描画方針の合格条件:
+// 広告以外のコンテンツ要素の内側に data-contents-blocker-veil を置き、
+// その幕は要素と一緒にスクロールする。広告要素の内側には幕を置かない。
+// 旧方式の data-contents-blocker-host / data-cb-hole は合格条件にしない。
+const VEIL = '[data-contents-blocker-veil]';
+
+async function veilCount(page) {
+  return page.locator(VEIL).count();
+}
+
+async function waitForVeil(page) {
+  await page.waitForSelector(VEIL, { timeout: 5000, state: 'attached' });
+}
+
+async function waitForNoVeil(page) {
+  await page.waitForFunction(() => !document.querySelector('[data-contents-blocker-veil]'), null, { timeout: 5000 });
+}
+
+async function assertContentVeiled(page, selector) {
+  const result = await page.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return { ok: false, reason: 'missing ' + sel };
+    const veil = el.querySelector(':scope > [data-contents-blocker-veil]');
+    if (!veil) return { ok: false, reason: sel + ' に直下の幕がありません' };
+    const box = el.getBoundingClientRect();
+    const cover = veil.getBoundingClientRect();
+    const aligned =
+      Math.abs(box.left - cover.left) <= 1 &&
+      Math.abs(box.top - cover.top) <= 1 &&
+      Math.abs(box.width - cover.width) <= 1 &&
+      Math.abs(box.height - cover.height) <= 1;
+    return { ok: aligned, reason: aligned ? '' : sel + ' の幕が要素とずれています' };
+  }, selector);
+  assert(result.ok, result.reason);
+}
+
+async function assertAdUnveiled(page, selector) {
+  const covered = await page.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return true;
+    return Boolean(el.querySelector('[data-contents-blocker-veil]'));
+  }, selector);
+  assert(!covered, selector + ' の広告に幕がかかっています');
+}
+
 async function main() {
   if (!fs.existsSync(path.join(DIST, 'manifest.json'))) {
     throw new Error('dist/manifest.json がありません。先に npm run build を実行してください。');
@@ -184,8 +229,7 @@ async function main() {
     step('article-off');
     await page.goto(BASE + '/article.html');
     await page.waitForTimeout(300);
-    const hostOff = await page.locator('[data-contents-blocker-host]').count();
-    assert(hostOff === 0, '初期状態で幕が出ています');
+    assert((await veilCount(page)) === 0, '初期状態で幕が出ています');
     results.push('初期状態 OFF');
 
     const beforeAd = await page.locator('#article-ad').boundingBox();
@@ -199,9 +243,12 @@ async function main() {
     step('article-on');
     await setEnabled(context, extensionId, true, 10);
     await page.bringToFront();
-    await page.waitForSelector('[data-contents-blocker-host]', { timeout: 5000, state: 'attached' });
-    const hostOn = await page.locator('[data-contents-blocker-host]').count();
-    assert(hostOn === 1, 'ON 後に幕がありません');
+    await waitForVeil(page);
+    await assertContentVeiled(page, '#headline');
+    await assertContentVeiled(page, '#body-text');
+    await assertContentVeiled(page, '#article-photo');
+    await assertAdUnveiled(page, '#article-ad');
+    await assertAdUnveiled(page, '#div-gpt-ad-sidebar');
     const afterAd = await page.locator('#article-ad').boundingBox();
     const afterSide = await page.locator('#div-gpt-ad-sidebar').boundingBox();
     assert(Math.abs(afterAd.x - beforeAd.x) <= 1 && Math.abs(afterAd.y - beforeAd.y) <= 1, '記事内広告の位置が変わりました');
@@ -218,17 +265,19 @@ async function main() {
     }
     await setEnabled(context, extensionId, false, 10);
     await page.bringToFront();
-    await page.waitForFunction(() => !document.querySelector('[data-contents-blocker-host]'), null, { timeout: 5000 });
-    assert((await page.locator('[data-contents-blocker-host]').count()) === 0, 'OFF 後に幕が残っています');
-    const order = await page.evaluate(() => Array.from(document.body.children).map((n) => n.tagName + (n.id || '')).join(','));
-    assert(!order.includes('data-contents-blocker'), 'DOM に拡張ノードが残っています');
+    await waitForNoVeil(page);
+    assert((await veilCount(page)) === 0, 'OFF 後に幕が残っています');
+    const leftover = await page.evaluate(() => document.querySelectorAll('[data-contents-blocker-veil], [data-contents-blocker-host]').length);
+    assert(leftover === 0, 'DOM に拡張ノードが残っています');
     results.push('ON/OFF 10回と復元');
 
     step('density');
     await page.goto(BASE + '/density.html');
     await setEnabled(context, extensionId, true, 10);
     await page.bringToFront();
-    await page.waitForSelector('[data-contents-blocker-host]', { timeout: 5000, state: 'attached' });
+    await waitForVeil(page);
+    await assertContentVeiled(page, '#content-black');
+    await assertAdUnveiled(page, '#ad-black');
     const content10 = await sample(page, '#content-black');
     const ad10 = await sample(page, '#ad-black');
     assert(content10.rgb[0] > 210 && content10.rgb[0] < 245, '10% の本文黒が想定外: ' + content10.rgb.join(','));
@@ -246,7 +295,9 @@ async function main() {
     await page.goto(BASE + '/dark.html');
     await setEnabled(context, extensionId, true, 10);
     await page.bringToFront();
-    await page.waitForTimeout(400);
+    await waitForVeil(page);
+    await assertContentVeiled(page, '#content-white');
+    await assertAdUnveiled(page, '#dark-ad');
     const darkContent = await sample(page, '#content-white');
     const darkAd = await sample(page, '#dark-ad');
     assert(darkContent.rgb[0] < 50, '暗色ページの本文が黒幕になっていません: ' + darkContent.rgb.join(','));
@@ -258,63 +309,59 @@ async function main() {
     await setEnabled(context, extensionId, true, 10);
     await page.bringToFront();
     await page.waitForTimeout(300);
-    assert((await page.locator('[data-contents-blocker-host]').count()) === 0, '広告なしページで幕が残っています');
+    assert((await veilCount(page)) === 0, '広告なしページで幕が残っています');
     results.push('空ページ');
 
     step('delayed');
     await page.goto(BASE + '/delayed.html');
     await page.waitForTimeout(300);
-    assert((await page.locator('[data-contents-blocker-host]').count()) === 0, '遅延前に幕があります');
+    assert((await veilCount(page)) === 0, '遅延前に幕があります');
     await page.waitForTimeout(2200);
-    assert((await page.locator('[data-contents-blocker-host]').count()) === 1, '遅延広告の後に幕がありません');
+    await waitForVeil(page);
+    await assertAdUnveiled(page, '#delayed-ad');
     await page.click('#remove-last');
-    await page.waitForTimeout(400);
-    assert((await page.locator('[data-contents-blocker-host]').count()) === 0, '広告削除後に幕が残っています');
+    await waitForNoVeil(page);
+    assert((await veilCount(page)) === 0, '広告削除後に幕が残っています');
     results.push('遅延広告と削除');
 
     step('about-ads');
     await page.goto(BASE + '/about-ads.html');
     await page.waitForTimeout(300);
-    assert((await page.locator('[data-contents-blocker-host]').count()) === 0, '広告についての記事を誤検出しています');
+    assert((await veilCount(page)) === 0, '広告についての記事を誤検出しています');
     results.push('誤検出回避');
 
     step('scroll');
     await page.goto(BASE + '/scroll.html');
     await setEnabled(context, extensionId, true, 10);
     await page.bringToFront();
-    await page.waitForSelector('[data-contents-blocker-host]', { timeout: 5000, state: 'attached' });
+    await waitForVeil(page);
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.waitForTimeout(200);
+    await assertContentVeiled(page, '#scroll-middle');
+    await assertAdUnveiled(page, '#normal-ad');
+    await assertAdUnveiled(page, '#div-gpt-ad-fixed');
     const fixedBefore = await page.locator('#div-gpt-ad-fixed').boundingBox();
     await page.evaluate(() => window.scrollTo(0, 900));
-    await page.waitForTimeout(400);
-    const holes = await page.evaluate(() => {
-      const host = document.querySelector('[data-contents-blocker-host]');
-      if (!host) return [];
-      return Array.from(host.shadowRoot.querySelectorAll('[data-cb-hole]')).map((n) => ({
-        x: Number(n.getAttribute('x')),
-        y: Number(n.getAttribute('y')),
-        w: Number(n.getAttribute('width')),
-        h: Number(n.getAttribute('height')),
-      }));
+    const alignedRightAfterScroll = await page.evaluate(() => {
+      const el = document.getElementById('scroll-middle');
+      const veil = el && el.querySelector(':scope > [data-contents-blocker-veil]');
+      if (!el || !veil) return false;
+      const box = el.getBoundingClientRect();
+      const cover = veil.getBoundingClientRect();
+      return Math.abs(box.top - cover.top) <= 1 && Math.abs(box.left - cover.left) <= 1;
     });
+    assert(alignedRightAfterScroll, 'スクロール直後にコンテンツの幕がずれています');
     const fixedAfter = await page.locator('#div-gpt-ad-fixed').boundingBox();
     assert(Math.abs(fixedAfter.y - fixedBefore.y) <= 1, '固定広告が動きました');
-    const coversFixed = holes.some((h) => Math.abs(h.y - fixedAfter.y) < 3 && Math.abs(h.x - fixedAfter.x) < 3);
-    assert(coversFixed, '固定広告の穴が追従していません');
-    const normalBox = await page.locator('#normal-ad').boundingBox();
-    if (normalBox && (normalBox.y + normalBox.height < 0 || normalBox.y > 800)) {
-      const leftover = holes.some((h) => Math.abs(h.y - normalBox.y) < 2 && Math.abs(h.x - normalBox.x) < 2);
-      assert(!leftover, '画面外の通常枠の穴が残っています');
-    }
-    results.push('スクロールと固定枠');
+    await assertAdUnveiled(page, '#div-gpt-ad-fixed');
+    results.push('スクロール直後の幕の一致');
 
     step('controls');
     await page.goto(BASE + '/controls.html');
     await setEnabled(context, extensionId, true, 0);
     await page.bringToFront();
-    await page.waitForSelector('[data-contents-blocker-host]', { timeout: 5000, state: 'attached' });
-    const closeBox = await page.locator('#close-outside').boundingBox();
+    await waitForVeil(page);
+    await assertAdUnveiled(page, '#closable-ad');
     const closeSample = await sample(page, '#close-outside');
     assert(closeSample.rgb[0] < 40, '枠外の閉じるボタンが幕で覆われています: ' + closeSample.rgb.join(','));
     await page.click('#close-outside');
@@ -354,40 +401,40 @@ async function main() {
     await page.waitForTimeout(300);
     await page.click('#open-modal');
     await page.waitForTimeout(300);
-    assert((await page.locator('[data-contents-blocker-host]').count()) === 0, 'モーダル中に幕が残っています');
+    await waitForNoVeil(page);
+    assert((await veilCount(page)) === 0, 'モーダル中に幕が残っています');
     await page.click('#close-modal');
-    await page.waitForTimeout(400);
-    assert((await page.locator('[data-contents-blocker-host]').count()) === 1, 'モーダル終了後に幕が戻りません');
+    await waitForVeil(page);
+    assert((await veilCount(page)) > 0, 'モーダル終了後に幕が戻りません');
     results.push('モーダル');
 
     step('spa');
     await page.goto(BASE + '/spa.html');
     await setEnabled(context, extensionId, true, 10);
     await page.bringToFront();
-    await page.waitForSelector('[data-contents-blocker-host]', { timeout: 5000, state: 'attached' });
-    assert((await page.locator('[data-contents-blocker-host]').count()) === 1, 'SPA ページ A で幕がありません');
+    await waitForVeil(page);
+    await assertAdUnveiled(page, '#spa-ad');
     await page.click('[data-spa-link="b"]');
-    await page.waitForTimeout(500);
-    assert((await page.locator('[data-contents-blocker-host]').count()) === 0, 'SPA ページ B で幕が残っています');
+    await waitForNoVeil(page);
+    assert((await veilCount(page)) === 0, 'SPA ページ B で幕が残っています');
     results.push('SPA');
 
     step('yahoo-demo');
     await page.goto(BASE + '/yahoo.html');
     await setEnabled(context, extensionId, true, 10);
     await page.bringToFront();
-    await page.waitForSelector('[data-contents-blocker-host]', { timeout: 5000, state: 'attached' });
-    const yahooHoleCount = await page.evaluate(() => {
-      const host = document.querySelector('[data-contents-blocker-host]');
-      return host ? host.shadowRoot.querySelectorAll('[data-cb-hole]').length : 0;
-    });
-    assert(yahooHoleCount >= 2, 'Yahoo風広告の穴が足りません: ' + yahooHoleCount);
+    await waitForVeil(page);
+    await assertContentVeiled(page, '#yahoo-body');
+    await assertAdUnveiled(page, '#yahoo-feed-ad a');
+    await assertAdUnveiled(page, '#yads_local_ad_frame');
     results.push('Yahoo風広告');
 
     step('other-tab');
     const other = await context.newPage();
     await other.goto(BASE + '/article.html');
-    await other.waitForSelector('[data-contents-blocker-host]', { timeout: 5000, state: 'attached' });
-    assert((await other.locator('[data-contents-blocker-host]').count()) === 1, '別タブに設定が反映されていません');
+    await waitForVeil(other);
+    await assertContentVeiled(other, '#headline');
+    await assertAdUnveiled(other, '#article-ad');
     results.push('別タブ反映');
 
     const popup = await context.newPage();

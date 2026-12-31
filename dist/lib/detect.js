@@ -8,8 +8,13 @@
 
   function isExtensionNode(node) {
     if (!node || node.nodeType !== 1) return false;
-    if (node.hasAttribute && node.hasAttribute(HOST_ATTR)) return true;
-    return Boolean(node.closest && node.closest('[' + HOST_ATTR + ']'));
+    if (node.hasAttribute && (node.hasAttribute(HOST_ATTR) || node.hasAttribute('data-contents-blocker-veil') || node.hasAttribute('data-contents-blocker-wrap'))) {
+      return true;
+    }
+    return Boolean(
+      node.closest &&
+        node.closest('[data-contents-blocker-host], [data-contents-blocker-veil], [data-contents-blocker-wrap]')
+    );
   }
 
   function isForbiddenRoot(el) {

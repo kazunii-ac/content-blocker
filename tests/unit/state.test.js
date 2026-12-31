@@ -28,7 +28,7 @@ describe('settings and status', () => {
     assert.equal(state.statusMessage('no-ads', 0), '広告がありません。本文を表示しています');
     assert.equal(state.statusMessage('unsupported', 0), 'このページでは使えません');
     assert.equal(state.statusMessage('disconnected', 0), 'ページを再読み込みしてください');
-    assert.equal(state.statusMessage('active', 2), '広告らしきものを 2 件、保護しました');
+    assert.equal(state.statusMessage('active', 2), 'コンテンツをブロックしました');
   });
 
   it('advances generation so stale work cannot remount the veil', () => {

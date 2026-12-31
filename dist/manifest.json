@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "コンテンツブロッカー",
-  "version": "1.0.0",
-  "description": "Webページ上の広告表示の確認・調査を支援する表示補助ツールです。",
-  "permissions": ["storage"],
+  "version": "1.0.1",
+  "description": "Webページ上の広告表示の確認・調査を支援する表示補助ツールです。広告の通信は遮断しません。",
+  "permissions": ["activeTab", "scripting", "storage"],
   "background": {
     "service_worker": "background.js"
   },
@@ -20,24 +20,5 @@
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
-  },
-  "content_scripts": [
-    {
-      "matches": ["http://*/*", "https://*/*"],
-      "js": [
-        "lib/ns.js",
-        "lib/domains.js",
-        "lib/geometry.js",
-        "lib/select-rules.js",
-        "lib/state.js",
-        "lib/theme.js",
-        "lib/detect.js",
-        "lib/overlay.js",
-        "data/rules-data.js",
-        "content.js"
-      ],
-      "run_at": "document_idle",
-      "all_frames": false
-    }
-  ]
+  }
 }

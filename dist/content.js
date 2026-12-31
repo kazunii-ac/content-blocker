@@ -4,10 +4,8 @@
   const CB = globalThis.CB;
   if (!CB || !CB.state || !CB.detect || !CB.Overlay) return;
 
-  const STORAGE_KEYS = ['enabled', 'density'];
   const MUTATION_DELAY = 150;
   const RECONCILE_MS = 2000;
-  const HOST_ATTR = CB.detect.HOST_ATTR;
 
   if (globalThis.__CONTENTS_BLOCKER_ACTIVE__) {
     try {
@@ -443,24 +441,65 @@
     runtime.pageState = 'off';
   }
 
-  function applySettings(next) {
-    settings = CB.state.normalizeSettings(next);
-    runtime.enabled = settings.enabled;
+  function applyDensity(density) {
+    settings = CB.state.normalizeSettings({
+      enabled: settings.enabled,
+      density: density,
+    });
     runtime.density = settings.density;
-    if (settings.enabled) enable();
-    else disable();
+    if (!settings.enabled) return;
+    pending.full = true;
+    draw();
   }
 
-  function readStorageAndApply() {
+  function setEnabled(enabled, done) {
+    const finish = typeof done === 'function' ? done : function () {};
+    if (!enabled) {
+      settings = CB.state.normalizeSettings({
+        enabled: false,
+        density: settings.density,
+      });
+      runtime.enabled = false;
+      disable();
+      finish();
+      return;
+    }
     try {
-      chrome.storage.local.get(STORAGE_KEYS, function (stored) {
-        applySettings({
-          enabled: stored && stored.enabled,
-          density: stored && stored.density,
+      chrome.storage.local.get(['density'], function (stored) {
+        settings = CB.state.normalizeSettings({
+          enabled: true,
+          density: stored && stored.density != null ? stored.density : settings.density,
         });
+        runtime.enabled = true;
+        runtime.density = settings.density;
+        enable();
+        finish();
       });
     } catch (err) {
-      applySettings(CB.state.DEFAULT_SETTINGS);
+      settings = CB.state.normalizeSettings({
+        enabled: true,
+        density: settings.density,
+      });
+      runtime.enabled = true;
+      enable();
+      finish();
+    }
+  }
+
+  function readDensity() {
+    try {
+      chrome.storage.local.get(['density'], function (stored) {
+        settings = CB.state.normalizeSettings({
+          enabled: settings.enabled,
+          density: stored && stored.density,
+        });
+        runtime.density = settings.density;
+      });
+    } catch (err) {
+      settings = CB.state.normalizeSettings({
+        enabled: settings.enabled,
+        density: CB.state.DEFAULT_SETTINGS.density,
+      });
     }
   }
 
@@ -469,26 +508,38 @@
     settingsBound = true;
     try {
       chrome.storage.onChanged.addListener(function (changes, area) {
-        if (area !== 'local') return;
-        if (!changes.enabled && !changes.density) return;
-        const next = {
-          enabled: changes.enabled ? changes.enabled.newValue : settings.enabled,
-          density: changes.density ? changes.density.newValue : settings.density,
-        };
-        applySettings(next);
+        if (area !== 'local' || !changes.density) return;
+        applyDensity(changes.density.newValue);
       });
     } catch (err) {
       /* storage unavailable */
     }
     try {
       chrome.runtime.onMessage.addListener(function (message, _sender, sendResponse) {
-        if (!message || message.type !== 'cb:getStatus') return undefined;
-        sendResponse(pageStatus());
-        return false;
+        if (!message || !message.type) return undefined;
+        if (message.type === 'cb:getStatus') {
+          sendResponse(pageStatus());
+          return false;
+        }
+        if (message.type === 'cb:setEnabled') {
+          setEnabled(Boolean(message.enabled), function () {
+            sendResponse(pageStatus());
+          });
+          return true;
+        }
+        if (message.type === 'cb:setDensity') {
+          applyDensity(message.density);
+          sendResponse(pageStatus());
+          return false;
+        }
+        return undefined;
       });
     } catch (err) {
       /* messaging unavailable */
     }
+    window.addEventListener('pagehide', function () {
+      disable();
+    });
   }
 
   globalThis.__CONTENTS_BLOCKER_TEARDOWN__ = function () {
@@ -502,5 +553,6 @@
   }
 
   bindSettings();
-  readStorageAndApply();
+  readDensity();
+  runtime.pageState = 'off';
 })();

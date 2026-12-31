@@ -6,7 +6,22 @@
   const densityValue = document.getElementById('density-value');
   const statusEl = document.getElementById('status');
 
+  const SCRIPT_FILES = [
+    'lib/ns.js',
+    'lib/domains.js',
+    'lib/geometry.js',
+    'lib/select-rules.js',
+    'lib/state.js',
+    'lib/theme.js',
+    'lib/detect.js',
+    'lib/overlay.js',
+    'data/rules-data.js',
+    'content.js',
+  ];
+
   let pollTimer = 0;
+  let currentTabId = null;
+  let applyingToggle = false;
 
   function setStatus(text) {
     statusEl.textContent = text;
@@ -17,45 +32,38 @@
     densityValue.textContent = String(value) + '%';
   }
 
-  function classifyTab(tab) {
-    if (!tab) return 'disconnected';
-    const url = tab.url || '';
-    if (!url) return 'unknown';
+  function classifyUrl(url) {
+    const value = String(url || '');
+    if (!value) return 'unknown';
     if (
-      url.startsWith('chrome://') ||
-      url.startsWith('chrome-extension://') ||
-      url.startsWith('edge://') ||
-      url.startsWith('about:') ||
-      url.startsWith('devtools://') ||
-      url.startsWith('https://chrome.google.com/webstore') ||
-      url.startsWith('https://chromewebstore.google.com') ||
-      url.endsWith('.pdf') ||
-      url.includes('/pdf')
+      value.startsWith('chrome://') ||
+      value.startsWith('chrome-extension://') ||
+      value.startsWith('edge://') ||
+      value.startsWith('about:') ||
+      value.startsWith('devtools://') ||
+      value.startsWith('https://chrome.google.com/webstore') ||
+      value.startsWith('https://chromewebstore.google.com') ||
+      value.endsWith('.pdf') ||
+      value.includes('/pdf')
     ) {
       return 'unsupported';
     }
-    if (url.startsWith('http://') || url.startsWith('https://')) return 'ok';
+    if (value.startsWith('http://') || value.startsWith('https://')) return 'ok';
     return 'unsupported';
   }
 
-  function queryTabs(query) {
+  function queryActiveTab() {
     return new Promise(function (resolve) {
-      chrome.tabs.query(query, function (tabs) {
-        resolve(tabs || []);
+      chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
+        resolve((tabs && tabs[0]) || null);
       });
     });
   }
 
-  function queryActiveTab() {
-    return queryTabs({ active: true, currentWindow: true }).then(function (tabs) {
-      return tabs[0] || null;
-    });
-  }
-
-  function sendStatus(tabId) {
+  function sendToTab(tabId, message) {
     return new Promise(function (resolve) {
       try {
-        chrome.tabs.sendMessage(tabId, { type: 'cb:getStatus' }, function (response) {
+        chrome.tabs.sendMessage(tabId, message, function (response) {
           if (chrome.runtime.lastError || !response) {
             resolve(null);
             return;
@@ -68,55 +76,116 @@
     });
   }
 
-  async function refreshStatus() {
-    const tab = await queryActiveTab();
-    if (tab && tab.id != null) {
-      const response = await sendStatus(tab.id);
-      if (response) {
-        setStatus(response.message || '状態を確認できません');
-        return;
-      }
-    }
-    const others = await queryTabs({ currentWindow: true });
-    for (let i = 0; i < others.length; i += 1) {
-      const candidate = others[i];
-      if (!candidate || candidate.id == null || (tab && candidate.id === tab.id)) continue;
-      const response = await sendStatus(candidate.id);
-      if (response) {
-        setStatus(response.message || '状態を確認できません');
-        return;
-      }
-    }
-    if (!tab || tab.id == null) {
-      setStatus('ページを再読み込みしてください');
-      return;
-    }
-    const kind = classifyTab(tab);
-    if (kind === 'unsupported') {
-      setStatus('このページでは使えません');
-      return;
-    }
-    setStatus('ページを再読み込みしてください');
-  }
-
-  function saveSettings(partial) {
-    chrome.storage.local.set(partial, function () {
-      refreshStatus();
+  function injectScripts(tabId) {
+    return new Promise(function (resolve, reject) {
+      chrome.scripting.executeScript(
+        {
+          target: { tabId: tabId, allFrames: false },
+          files: SCRIPT_FILES,
+        },
+        function () {
+          if (chrome.runtime.lastError) {
+            reject(new Error(chrome.runtime.lastError.message));
+            return;
+          }
+          resolve();
+        }
+      );
     });
   }
 
+  async function ensureInjected(tabId) {
+    const existing = await sendToTab(tabId, { type: 'cb:getStatus' });
+    if (existing) return existing;
+    await injectScripts(tabId);
+    return sendToTab(tabId, { type: 'cb:getStatus' });
+  }
+
+  async function refreshStatus() {
+    const tab = await queryActiveTab();
+    currentTabId = tab && tab.id != null ? tab.id : null;
+    if (!tab || tab.id == null) {
+      enabledInput.checked = false;
+      enabledInput.disabled = true;
+      setStatus('このページでは使えません');
+      return;
+    }
+    const kind = classifyUrl(tab.url);
+    if (kind === 'unsupported') {
+      enabledInput.checked = false;
+      enabledInput.disabled = true;
+      setStatus('このページでは使えません');
+      return;
+    }
+    enabledInput.disabled = false;
+    const response = await sendToTab(tab.id, { type: 'cb:getStatus' });
+    if (response) {
+      if (!applyingToggle) enabledInput.checked = Boolean(response.enabled);
+      setStatus(response.message || '状態を確認できません');
+      return;
+    }
+    if (!applyingToggle) enabledInput.checked = false;
+    setStatus('このページは通常表示です');
+  }
+
+  async function setPageEnabled(enabled) {
+    const tab = await queryActiveTab();
+    currentTabId = tab && tab.id != null ? tab.id : null;
+    if (!tab || tab.id == null) {
+      enabledInput.checked = false;
+      setStatus('このページでは使えません');
+      return;
+    }
+    const kind = classifyUrl(tab.url);
+    if (kind !== 'ok' && kind !== 'unknown') {
+      enabledInput.checked = false;
+      setStatus('このページでは使えません');
+      return;
+    }
+    applyingToggle = true;
+    try {
+      if (enabled) {
+        const ready = await ensureInjected(tab.id);
+        if (!ready) {
+          enabledInput.checked = false;
+          setStatus('このページでは使えません');
+          return;
+        }
+        const response = await sendToTab(tab.id, { type: 'cb:setEnabled', enabled: true });
+        if (!response) {
+          enabledInput.checked = false;
+          setStatus('このページでは使えません');
+          return;
+        }
+        enabledInput.checked = true;
+        setStatus(response.message || '状態を確認できません');
+        return;
+      }
+      const response = await sendToTab(tab.id, { type: 'cb:setEnabled', enabled: false });
+      enabledInput.checked = false;
+      setStatus((response && response.message) || 'このページは通常表示です');
+    } catch (err) {
+      enabledInput.checked = false;
+      setStatus('このページでは使えません');
+    } finally {
+      applyingToggle = false;
+    }
+  }
+
   enabledInput.addEventListener('change', function () {
-    saveSettings({ enabled: enabledInput.checked });
+    setPageEnabled(enabledInput.checked);
   });
 
   densityInput.addEventListener('input', function () {
     const value = Number(densityInput.value);
     renderDensity(value);
-    saveSettings({ density: value });
+    chrome.storage.local.set({ density: value }, function () {
+      if (currentTabId == null) return;
+      sendToTab(currentTabId, { type: 'cb:setDensity', density: value });
+    });
   });
 
-  chrome.storage.local.get(['enabled', 'density'], function (stored) {
-    enabledInput.checked = Boolean(stored && stored.enabled);
+  chrome.storage.local.get(['density'], function (stored) {
     const density = stored && stored.density != null ? Number(stored.density) : 10;
     renderDensity(density);
     refreshStatus();
@@ -124,9 +193,7 @@
 
   chrome.storage.onChanged.addListener(function (changes, area) {
     if (area !== 'local') return;
-    if (changes.enabled) enabledInput.checked = Boolean(changes.enabled.newValue);
     if (changes.density) renderDensity(Number(changes.density.newValue));
-    refreshStatus();
   });
 
   pollTimer = window.setInterval(refreshStatus, 500);

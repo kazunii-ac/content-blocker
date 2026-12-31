@@ -114,32 +114,114 @@ async function getExtensionId(context) {
   return new URL(sw.url()).host;
 }
 
-async function setEnabled(context, extensionId, enabled, density) {
-  const popup = await context.newPage();
-  await popup.goto('chrome-extension://' + extensionId + '/popup.html', { waitUntil: 'load' });
-  await popup.waitForFunction(() => Boolean(globalThis.chrome && chrome.storage && chrome.storage.local));
-  let stored = null;
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    await popup.evaluate(
-      ({ nextEnabled, nextDensity }) =>
-        new Promise((resolve) => {
-          const payload = { enabled: nextEnabled };
-          if (nextDensity != null) payload.density = nextDensity;
-          chrome.storage.local.set(payload, resolve);
-        }),
-      { nextEnabled: enabled, nextDensity: density }
-    );
-    stored = await popup.evaluate(() => new Promise((resolve) => chrome.storage.local.get(null, resolve)));
-    if (Boolean(stored.enabled) === Boolean(enabled) && (density == null || Number(stored.density) === Number(density))) {
-      break;
-    }
-    await popup.waitForTimeout(150);
+const SCRIPT_FILES = [
+  'lib/ns.js',
+  'lib/domains.js',
+  'lib/geometry.js',
+  'lib/select-rules.js',
+  'lib/state.js',
+  'lib/theme.js',
+  'lib/detect.js',
+  'lib/overlay.js',
+  'data/rules-data.js',
+  'content.js',
+];
+
+async function installChromeShim(page) {
+  await page.evaluate(() => {
+    if (window.__cbSend) return;
+    const storageListeners = [];
+    const messageListeners = [];
+    const store = { density: 10 };
+    window.chrome = {
+      storage: {
+        local: {
+          get(keys, cb) {
+            const out = {};
+            const list =
+              keys == null
+                ? Object.keys(store)
+                : Array.isArray(keys)
+                  ? keys
+                  : typeof keys === 'string'
+                    ? [keys]
+                    : Object.keys(keys);
+            for (const key of list) {
+              if (Object.prototype.hasOwnProperty.call(store, key)) out[key] = store[key];
+            }
+            cb(out);
+          },
+          set(values, cb) {
+            const changes = {};
+            for (const [key, value] of Object.entries(values || {})) {
+              changes[key] = { oldValue: store[key], newValue: value };
+              store[key] = value;
+            }
+            storageListeners.forEach((fn) => fn(changes, 'local'));
+            if (cb) cb();
+          },
+        },
+        onChanged: {
+          addListener(fn) {
+            storageListeners.push(fn);
+          },
+        },
+      },
+      runtime: {
+        onMessage: {
+          addListener(fn) {
+            messageListeners.push(fn);
+          },
+        },
+        lastError: null,
+      },
+    };
+    window.__cbSend = (message) =>
+      new Promise((resolve) => {
+        let settled = false;
+        const sendResponse = (value) => {
+          if (settled) return;
+          settled = true;
+          resolve(value);
+        };
+        let async = false;
+        for (const fn of messageListeners) {
+          if (fn(message, {}, sendResponse) === true) async = true;
+        }
+        if (!async && !settled) resolve(null);
+      });
+  });
+}
+
+async function injectExtension(page) {
+  for (const file of SCRIPT_FILES) {
+    await page.addScriptTag({ path: path.join(DIST, file) });
   }
-  if (!stored || Boolean(stored.enabled) !== Boolean(enabled)) {
-    throw new Error('設定の保存に失敗しました: ' + JSON.stringify(stored));
+}
+
+async function sendPage(page, message) {
+  return page.evaluate((payload) => window.__cbSend(payload), message);
+}
+
+async function setEnabled(page, enabled, density) {
+  await installChromeShim(page);
+  if (density != null) {
+    await page.evaluate((value) => {
+      chrome.storage.local.set({ density: value });
+    }, density);
   }
-  await popup.waitForTimeout(250);
-  await popup.close();
+  let status = await sendPage(page, { type: 'cb:getStatus' });
+  if (!status) {
+    await injectExtension(page);
+    status = await sendPage(page, { type: 'cb:getStatus' });
+  }
+  if (!status) throw new Error('ページへ拡張スクリプトを注入できませんでした');
+  if (density != null) {
+    await sendPage(page, { type: 'cb:setDensity', density: density });
+  }
+  const response = await sendPage(page, { type: 'cb:setEnabled', enabled: Boolean(enabled) });
+  if (!response) throw new Error('ページの有効状態を切り替えられませんでした');
+  await page.waitForTimeout(250);
 }
 
 function assert(cond, message) {
@@ -241,7 +323,7 @@ async function main() {
     const scrollBefore = await page.evaluate(() => window.scrollY);
 
     step('article-on');
-    await setEnabled(context, extensionId, true, 10);
+    await setEnabled(page, true, 10);
     await page.bringToFront();
     await waitForVeil(page);
     await assertContentVeiled(page, '#headline');
@@ -260,20 +342,20 @@ async function main() {
 
     step('toggle-10');
     for (let i = 0; i < 10; i += 1) {
-      await setEnabled(context, extensionId, false, 10);
-      await setEnabled(context, extensionId, true, 10);
+      await setEnabled(page, false, 10);
+      await setEnabled(page, true, 10);
     }
-    await setEnabled(context, extensionId, false, 10);
+    await setEnabled(page, false, 10);
     await page.bringToFront();
     await waitForNoVeil(page);
     assert((await veilCount(page)) === 0, 'OFF 後に幕が残っています');
-    const leftover = await page.evaluate(() => document.querySelectorAll('[data-contents-blocker-veil], [data-contents-blocker-host]').length);
+    const leftover = await page.evaluate(() => document.querySelectorAll('[data-contents-blocker-veil], [data-contents-blocker-wrap], [data-cb-pos]').length);
     assert(leftover === 0, 'DOM に拡張ノードが残っています');
     results.push('ON/OFF 10回と復元');
 
     step('density');
     await page.goto(BASE + '/density.html');
-    await setEnabled(context, extensionId, true, 10);
+    await setEnabled(page, true, 10);
     await page.bringToFront();
     await waitForVeil(page);
     await assertContentVeiled(page, '#content-black');
@@ -282,7 +364,7 @@ async function main() {
     const ad10 = await sample(page, '#ad-black');
     assert(content10.rgb[0] > 210 && content10.rgb[0] < 245, '10% の本文黒が想定外: ' + content10.rgb.join(','));
     assert(ad10.rgb[0] < 20 && ad10.rgb[1] < 20 && ad10.rgb[2] < 20, '広告内の黒が薄くなっています: ' + ad10.rgb.join(','));
-    await setEnabled(context, extensionId, true, 0);
+    await setEnabled(page, true, 0);
     await page.bringToFront();
     await page.waitForTimeout(400);
     const content0 = await sample(page, '#content-black');
@@ -293,7 +375,7 @@ async function main() {
 
     step('dark');
     await page.goto(BASE + '/dark.html');
-    await setEnabled(context, extensionId, true, 10);
+    await setEnabled(page, true, 10);
     await page.bringToFront();
     await waitForVeil(page);
     await assertContentVeiled(page, '#content-white');
@@ -306,7 +388,7 @@ async function main() {
 
     step('empty');
     await page.goto(BASE + '/empty.html');
-    await setEnabled(context, extensionId, true, 10);
+    await setEnabled(page, true, 10);
     await page.bringToFront();
     await page.waitForTimeout(300);
     assert((await veilCount(page)) === 0, '広告なしページで幕が残っています');
@@ -314,6 +396,7 @@ async function main() {
 
     step('delayed');
     await page.goto(BASE + '/delayed.html');
+    await setEnabled(page, true, 10);
     await page.waitForTimeout(300);
     assert((await veilCount(page)) === 0, '遅延前に幕があります');
     await page.waitForTimeout(2200);
@@ -326,13 +409,14 @@ async function main() {
 
     step('about-ads');
     await page.goto(BASE + '/about-ads.html');
+    await setEnabled(page, true, 10);
     await page.waitForTimeout(300);
     assert((await veilCount(page)) === 0, '広告についての記事を誤検出しています');
     results.push('誤検出回避');
 
     step('scroll');
     await page.goto(BASE + '/scroll.html');
-    await setEnabled(context, extensionId, true, 10);
+    await setEnabled(page, true, 10);
     await page.bringToFront();
     await waitForVeil(page);
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -358,7 +442,7 @@ async function main() {
 
     step('controls');
     await page.goto(BASE + '/controls.html');
-    await setEnabled(context, extensionId, true, 0);
+    await setEnabled(page, true, 0);
     await page.bringToFront();
     await waitForVeil(page);
     await assertAdUnveiled(page, '#closable-ad');
@@ -371,7 +455,7 @@ async function main() {
 
     step('geometry');
     await page.goto(BASE + '/geometry.html');
-    await setEnabled(context, extensionId, true, 10);
+    await setEnabled(page, true, 10);
     await page.bringToFront();
     await page.waitForTimeout(500);
     const slide1 = await page.locator('#slide-ad').boundingBox();
@@ -386,7 +470,7 @@ async function main() {
 
     step('form');
     await page.goto(BASE + '/form.html');
-    await setEnabled(context, extensionId, true, 10);
+    await setEnabled(page, true, 10);
     await page.bringToFront();
     await page.fill('#name', '佐藤');
     await page.keyboard.press('Tab');
@@ -396,7 +480,7 @@ async function main() {
 
     step('modal');
     await page.goto(BASE + '/modal.html');
-    await setEnabled(context, extensionId, true, 10);
+    await setEnabled(page, true, 10);
     await page.bringToFront();
     await page.waitForTimeout(300);
     await page.click('#open-modal');
@@ -410,7 +494,7 @@ async function main() {
 
     step('spa');
     await page.goto(BASE + '/spa.html');
-    await setEnabled(context, extensionId, true, 10);
+    await setEnabled(page, true, 10);
     await page.bringToFront();
     await waitForVeil(page);
     await assertAdUnveiled(page, '#spa-ad');
@@ -421,7 +505,7 @@ async function main() {
 
     step('yahoo-demo');
     await page.goto(BASE + '/yahoo.html');
-    await setEnabled(context, extensionId, true, 10);
+    await setEnabled(page, true, 10);
     await page.bringToFront();
     await waitForVeil(page);
     await assertContentVeiled(page, '#yahoo-body');
@@ -429,24 +513,51 @@ async function main() {
     await assertAdUnveiled(page, '#yads_local_ad_frame');
     results.push('Yahoo風広告');
 
+    step('reload-off');
+    await page.goto(BASE + '/article.html');
+    await setEnabled(page, true, 10);
+    await waitForVeil(page);
+    await page.reload();
+    await page.waitForTimeout(300);
+    assert((await veilCount(page)) === 0, '再読み込み後も表示加工が残っています');
+    results.push('再読み込み後は無効');
+
     step('other-tab');
+    await page.goto(BASE + '/article.html');
+    await setEnabled(page, true, 10);
+    await waitForVeil(page);
     const other = await context.newPage();
     await other.goto(BASE + '/article.html');
-    await waitForVeil(other);
-    await assertContentVeiled(other, '#headline');
-    await assertAdUnveiled(other, '#article-ad');
-    results.push('別タブ反映');
+    await other.waitForTimeout(300);
+    assert((await veilCount(other)) === 0, '別タブに表示加工が波及しています');
+    await other.close();
+    results.push('別タブ非適用');
 
     const popup = await context.newPage();
     await popup.goto('chrome-extension://' + extensionId + '/popup.html');
     await popup.waitForTimeout(300);
     const note = await popup.locator('.note').textContent();
     assert(note.includes('薄い部分もクリックできます'), '注意書きがありません');
-    await popup.locator('label.toggle').click();
-    await popup.waitForTimeout(300);
-    assert((await popup.locator('#enabled').isChecked()) === false, 'ポップアップの切替が効いていません');
+    assert(note.includes('広告の通信は遮断しません'), '非遮断の説明がありません');
+    const toggleLabel = await popup.locator('.toggle-label').textContent();
+    assert(toggleLabel.includes('広告確認用表示'), '切替ラベルが想定外です');
     await popup.close();
-    results.push('ポップアップ操作');
+    results.push('ポップアップ表示');
+
+    step('unsupported');
+    const unsupported = await context.newPage();
+    await unsupported.goto('chrome-extension://' + extensionId + '/popup.html');
+    await unsupported.waitForFunction(() => {
+      const text = document.getElementById('status') && document.getElementById('status').textContent;
+      return text && text !== '状態を確認しています';
+    }, null, { timeout: 5000 });
+    const unsupportedStatus = await unsupported.locator('#status').textContent();
+    assert(
+      unsupportedStatus.includes('使えません'),
+      '対象外ページの状態表示がありません: ' + unsupportedStatus
+    );
+    await unsupported.close();
+    results.push('対象外ページの状態表示');
 
     await context.close();
     console.log('ブラウザ確認に成功しました');

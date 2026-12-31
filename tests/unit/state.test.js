@@ -24,11 +24,11 @@ describe('settings and status', () => {
   });
 
   it('distinguishes off, empty, unsupported, and active messages', () => {
-    assert.equal(state.statusMessage('off', 0), '本文の表示を許可しました');
-    assert.equal(state.statusMessage('no-ads', 0), '広告がありません。本文を表示しています');
+    assert.equal(state.statusMessage('off', 0), 'このページは通常表示です');
+    assert.equal(state.statusMessage('no-ads', 0), '広告候補が見つからないため、通常表示のままです');
     assert.equal(state.statusMessage('unsupported', 0), 'このページでは使えません');
     assert.equal(state.statusMessage('disconnected', 0), 'ページを再読み込みしてください');
-    assert.equal(state.statusMessage('active', 2), 'コンテンツをブロックしました');
+    assert.equal(state.statusMessage('active', 2), 'このページで広告確認用表示をしています');
   });
 
   it('advances generation so stale work cannot remount the veil', () => {

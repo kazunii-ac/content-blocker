@@ -2,18 +2,17 @@
   'use strict';
   root.CB = root.CB || {};
 
-  const HOST_ATTR = 'data-contents-blocker-host';
   const MIN_SIZE = 8;
   const VIEWPORT_COVER_RATIO = 0.8;
 
   function isExtensionNode(node) {
     if (!node || node.nodeType !== 1) return false;
-    if (node.hasAttribute && (node.hasAttribute(HOST_ATTR) || node.hasAttribute('data-contents-blocker-veil') || node.hasAttribute('data-contents-blocker-wrap'))) {
+    if (node.hasAttribute && (node.hasAttribute('data-contents-blocker-veil') || node.hasAttribute('data-contents-blocker-wrap'))) {
       return true;
     }
     return Boolean(
       node.closest &&
-        node.closest('[data-contents-blocker-host], [data-contents-blocker-veil], [data-contents-blocker-wrap]')
+        node.closest('[data-contents-blocker-veil], [data-contents-blocker-wrap]')
     );
   }
 
@@ -376,7 +375,6 @@
   }
 
   root.CB.detect = {
-    HOST_ATTR: HOST_ATTR,
     MIN_SIZE: MIN_SIZE,
     isExtensionNode: isExtensionNode,
     detectAds: detectAds,

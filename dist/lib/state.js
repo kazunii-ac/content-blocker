@@ -44,13 +44,13 @@
       case 'disconnected':
         return 'ページを再読み込みしてください';
       case 'off':
-        return '本文の表示を許可しました';
+        return 'このページは通常表示です';
       case 'no-ads':
-        return '広告がありません。本文を表示しています';
+        return '広告候補が見つからないため、通常表示のままです';
       case 'paused':
         return '全画面またはダイアログ表示中のため、一時停止しています';
       case 'active':
-        return 'コンテンツをブロックしました';
+        return 'このページで広告確認用表示をしています';
       default:
         return '状態を確認できません';
     }

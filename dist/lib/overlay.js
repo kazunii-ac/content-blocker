@@ -83,7 +83,7 @@
       'padding: 0',
       'border: 0',
       'pointer-events: none',
-      'z-index: 2147483646',
+      'z-index: auto',
       'background: ' + color,
       'opacity: ' + String(opacity),
     ].join(';');

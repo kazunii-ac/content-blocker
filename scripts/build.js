@@ -11,17 +11,33 @@ const DIST = path.join(ROOT, 'dist');
 const CONVERTED = path.join(ROOT, 'data', 'converted-rules.json');
 const DEMO_ONLY = process.argv.includes('--demo-only');
 
+const RUNTIME_FILES = [
+  'manifest.json',
+  'background.js',
+  'popup.html',
+  'popup.css',
+  'popup.js',
+  'content.js',
+  'lib/ns.js',
+  'lib/domains.js',
+  'lib/geometry.js',
+  'lib/select-rules.js',
+  'lib/state.js',
+  'lib/theme.js',
+  'lib/detect.js',
+  'lib/overlay.js',
+];
+
 function rmrf(target) {
   fs.rmSync(target, { recursive: true, force: true });
 }
 
-function copyDir(from, to) {
-  fs.mkdirSync(to, { recursive: true });
-  for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
-    const srcPath = path.join(from, entry.name);
-    const destPath = path.join(to, entry.name);
-    if (entry.isDirectory()) copyDir(srcPath, destPath);
-    else fs.copyFileSync(srcPath, destPath);
+function copyRuntimeFiles() {
+  for (const relative of RUNTIME_FILES) {
+    const from = path.join(SRC, relative);
+    const to = path.join(DIST, relative);
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.copyFileSync(from, to);
   }
 }
 
@@ -73,16 +89,26 @@ function loadRules() {
   );
 }
 
+function writeRulesData(rules) {
+  const banner =
+    '// Static ad-candidate selector data bundled with the extension.\n' +
+    '// Used only to identify regions that should remain fully visible.\n' +
+    'globalThis.CB_RULES = ' +
+    JSON.stringify(rules) +
+    ';\n';
+  fs.mkdirSync(path.join(DIST, 'data'), { recursive: true });
+  fs.mkdirSync(path.join(SRC, 'data'), { recursive: true });
+  fs.writeFileSync(path.join(DIST, 'data', 'rules-data.js'), banner);
+  fs.writeFileSync(path.join(SRC, 'data', 'rules-data.js'), banner);
+}
+
 function main() {
   const rules = loadRules();
   rmrf(DIST);
-  copyDir(SRC, DIST);
+  copyRuntimeFiles();
   writeIcons(path.join(DIST, 'icons'));
   writeIcons(path.join(SRC, 'icons'));
-  const banner =
-    'globalThis.CB_RULES = ' + JSON.stringify(rules) + ';\n';
-  fs.writeFileSync(path.join(DIST, 'data', 'rules-data.js'), banner);
-  fs.writeFileSync(path.join(SRC, 'data', 'rules-data.js'), banner);
+  writeRulesData(rules);
 
   const licenseSrc = path.join(ROOT, 'LICENSE');
   const noticeSrc = path.join(ROOT, 'NOTICE');

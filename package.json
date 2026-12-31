@@ -1,7 +1,7 @@
 {
   "name": "contents-blocker",
-  "version": "1.0.0",
-  "description": "広告を快適にご覧いただくため、本文を薄くする Chrome 拡張「コンテンツブロッカー」",
+  "version": "1.0.1",
+  "description": "Webページ上の広告表示の確認・調査を支援する Chrome 拡張「コンテンツブロッカー」",
   "private": true,
   "license": "GPL-3.0-only",
   "engines": {
@@ -12,7 +12,8 @@
     "build": "node scripts/build.js",
     "test": "node --test tests/unit/*.test.js",
     "demo": "node scripts/demo-server.js",
-    "verify": "node scripts/verify-browser.js"
+    "verify": "node scripts/verify-browser.js",
+    "pack": "node scripts/pack.js"
   },
   "devDependencies": {
     "playwright": "^1.66.1"
